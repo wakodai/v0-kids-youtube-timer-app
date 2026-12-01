@@ -5,7 +5,7 @@ import { TimerControls } from "@/components/timer-controls"
 import { TimerProgress } from "@/components/timer-progress"
 import { Medal } from "@/components/medal"
 import { SoundStatus } from "@/components/sound-status"
-import { playAlarmSound, playClickSound, initAudio } from "@/lib/audio"
+import { playAlarmSound, playClickSound, installAudioUnlock } from "@/lib/audio"
 import {
   DEFAULT_DURATION,
   MAX_MEDALS,
@@ -22,7 +22,6 @@ export function TimerApp() {
   const [isRunning, setIsRunning] = useState(false)
   const [isComplete, setIsComplete] = useState(false)
   const [consumedMedals, setConsumedMedals] = useState(0)
-  const [audioInitialized, setAudioInitialized] = useState(false)
   const [hydrated, setHydrated] = useState(false)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const midnightRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -52,13 +51,8 @@ export function TimerApp() {
     })
   }, [consumedMedals, selectedDuration, timeRemaining, hydrated])
 
-  // Initialize audio on first user interaction (iOS requirement)
-  const handleFirstInteraction = useCallback(() => {
-    if (!audioInitialized) {
-      initAudio()
-      setAudioInitialized(true)
-    }
-  }, [audioInitialized])
+  // iOS: タップのたびに音をアンロックし、画面オフからの復帰も検知する
+  useEffect(() => installAudioUnlock(), [])
 
   // Set up midnight auto-reset
   useEffect(() => {
@@ -126,13 +120,11 @@ export function TimerApp() {
   }, [isRunning, timeRemaining])
 
   const handleTogglePlay = useCallback(() => {
-    handleFirstInteraction()
     if (isComplete || allMedalsConsumed) return
     setIsRunning((prev) => !prev)
-  }, [isComplete, allMedalsConsumed, handleFirstInteraction])
+  }, [isComplete, allMedalsConsumed])
 
   const handleReset = useCallback(() => {
-    handleFirstInteraction()
     setIsRunning(false)
     setIsComplete(false)
     setTimeRemaining(selectedDuration)
@@ -140,18 +132,17 @@ export function TimerApp() {
       clearInterval(intervalRef.current)
       intervalRef.current = null
     }
-  }, [selectedDuration, handleFirstInteraction])
+  }, [selectedDuration])
 
   const handleSelectDuration = useCallback(
     (seconds: number) => {
-      handleFirstInteraction()
       if (allMedalsConsumed) return
       setSelectedDuration(seconds)
       setTimeRemaining(seconds)
       setIsRunning(false)
       setIsComplete(false)
     },
-    [handleFirstInteraction, allMedalsConsumed]
+    [allMedalsConsumed]
   )
 
   const handleSecretReset = useCallback(() => {
@@ -181,7 +172,6 @@ export function TimerApp() {
   return (
     <div
       className="relative min-h-dvh flex flex-col items-center justify-center bg-background px-4 py-4 sm:px-6 sm:py-6"
-      onTouchStart={handleFirstInteraction}
       data-testid="timer-app"
     >
       <main className="w-full max-w-xl sm:max-w-2xl flex flex-col items-center gap-5 sm:gap-6 lg:landscape:max-w-6xl lg:landscape:grid lg:landscape:grid-cols-2 lg:landscape:gap-x-12 lg:landscape:gap-y-6 lg:landscape:items-center lg:landscape:justify-items-center">

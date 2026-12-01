@@ -30,10 +30,25 @@ class MockGain {
   disconnect = vi.fn()
 }
 
+class MockBufferSource {
+  buffer: unknown = null
+  connect = vi.fn()
+  start = vi.fn()
+}
+
 class MockAudioContext {
-  state: "running" | "suspended" | "closed" = "running"
+  // "interrupted" は iOS Safari 独自の状態
+  state: "running" | "suspended" | "interrupted" | "closed" = "running"
   currentTime = 0
   destination = {}
+  addEventListener = vi.fn()
+  removeEventListener = vi.fn()
+  createBuffer() {
+    return {}
+  }
+  createBufferSource() {
+    return new MockBufferSource()
+  }
   createOscillator() {
     return new MockOscillator()
   }
@@ -52,6 +67,11 @@ class MockAudioContext {
 
 ;(globalThis as unknown as { AudioContext: typeof AudioContext }).AudioContext =
   MockAudioContext as unknown as typeof AudioContext
+
+// jsdom は HTMLMediaElement の再生系を実装していないのでスタブにする
+HTMLMediaElement.prototype.load = vi.fn()
+HTMLMediaElement.prototype.pause = vi.fn()
+HTMLMediaElement.prototype.play = vi.fn(() => Promise.resolve())
 
 // matchMedia は jsdom にないので最小スタブを置く (一部 shadcn が触る場合に備える)
 if (!window.matchMedia) {
