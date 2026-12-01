@@ -8,6 +8,7 @@ interface TimerProgressProps {
   timeRemaining: number
   isRunning: boolean
   isComplete: boolean
+  className?: string
 }
 
 export function TimerProgress({
@@ -15,9 +16,10 @@ export function TimerProgress({
   timeRemaining,
   isRunning,
   isComplete,
+  className,
 }: TimerProgressProps) {
   return (
-    <div className="w-full space-y-3">
+    <div className={cn("w-full space-y-3", className)}>
       {/* Time display */}
       <div className="text-center">
         <span

@@ -66,13 +66,13 @@ export function SoundStatus({ className }: SoundStatusProps) {
       aria-label={statusLabel(status)}
       data-audio-status={status}
       className={cn(
-        "inline-flex items-center gap-2 rounded-full border-2 px-4 py-2 text-base sm:text-lg font-bold transition-colors active:scale-95",
+        "inline-flex items-center gap-2 rounded-full border-2 px-5 py-3 sm:px-6 sm:py-4 text-lg sm:text-xl font-bold transition-colors active:scale-95",
         statusColor(status),
         status === "unsupported" && "cursor-not-allowed opacity-70",
         className
       )}
     >
-      <Icon className="size-5 sm:size-6" aria-hidden="true" />
+      <Icon className="size-6 sm:size-7" aria-hidden="true" />
       <span>{statusLabel(status)}</span>
     </button>
   )

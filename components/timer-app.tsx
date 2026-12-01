@@ -180,22 +180,23 @@ export function TimerApp() {
 
   return (
     <div
-      className="relative min-h-dvh flex flex-col items-center justify-center bg-background px-4 py-8 sm:px-6"
+      className="relative min-h-dvh flex flex-col items-center justify-center bg-background px-4 py-4 sm:px-6 sm:py-6"
       onTouchStart={handleFirstInteraction}
       data-testid="timer-app"
     >
-      <main className="w-full max-w-xl sm:max-w-2xl flex flex-col items-center gap-6 sm:gap-8">
-        <SoundStatus />
-
-        <div className="w-32 h-32 sm:w-40 sm:h-40 relative">
-          <Image
-            src={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/images/construction-vehicle.jpg`}
-            alt="Cute construction vehicle"
-            fill
-            className="object-contain rounded-2xl"
-            priority
-            unoptimized
-          />
+      <main className="w-full max-w-xl sm:max-w-2xl flex flex-col items-center gap-5 sm:gap-6 lg:landscape:max-w-6xl lg:landscape:grid lg:landscape:grid-cols-2 lg:landscape:gap-x-12 lg:landscape:gap-y-6 lg:landscape:items-center lg:landscape:justify-items-center">
+        <div className="flex items-center justify-center gap-4 sm:gap-6 lg:landscape:col-start-1 lg:landscape:row-start-1">
+          <div className="w-24 h-24 sm:w-28 sm:h-28 relative shrink-0">
+            <Image
+              src={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/images/construction-vehicle.jpg`}
+              alt="Cute construction vehicle"
+              fill
+              className="object-contain rounded-2xl"
+              priority
+              unoptimized
+            />
+          </div>
+          <SoundStatus />
         </div>
 
         <TimerControls
@@ -205,6 +206,7 @@ export function TimerApp() {
           onReset={handleReset}
           onSelectDuration={handleSelectDuration}
           disabled={isComplete || allMedalsConsumed}
+          className="lg:landscape:col-start-2 lg:landscape:row-start-1 lg:landscape:row-span-3"
         />
 
         <TimerProgress
@@ -212,16 +214,17 @@ export function TimerApp() {
           timeRemaining={timeRemaining}
           isRunning={isRunning}
           isComplete={isComplete}
+          className="lg:landscape:col-start-1 lg:landscape:row-start-2"
         />
 
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center gap-2 lg:landscape:col-start-1 lg:landscape:row-start-3">
           <div className="flex items-center justify-center gap-1 sm:gap-3">
             {Array.from({ length: MAX_MEDALS }, (_, i) => (
               <Medal
                 key={i}
                 index={i + 1}
                 consumed={i < consumedMedals}
-                className="w-36 h-40 sm:w-52 sm:h-56 md:w-60 md:h-64"
+                className="aspect-[6/7] h-[clamp(6rem,min(22dvh,34vw),16rem)] lg:landscape:h-[clamp(6rem,26dvh,15rem)]"
               />
             ))}
           </div>
