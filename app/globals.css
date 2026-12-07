@@ -129,3 +129,31 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* スクリーンセーバー: 時計を画面の端から端までゆっくり動かす (焼き付き防止)。
+   横と縦で周期をずらし、毎回ちがう軌跡になるようにする。 */
+@keyframes screensaver-drift-x {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(100vw - 100%));
+  }
+}
+
+@keyframes screensaver-drift-y {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(100dvh - 100%));
+  }
+}
+
+.screensaver-drift-x {
+  animation: screensaver-drift-x 173s ease-in-out -60s infinite alternate;
+}
+
+.screensaver-drift-y {
+  animation: screensaver-drift-y 127s ease-in-out -40s infinite alternate;
+}

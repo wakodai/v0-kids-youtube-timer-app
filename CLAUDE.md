@@ -26,7 +26,7 @@ GitHub Pages. CI workflow is `.github/workflows/deploy.yml`.
 
 ## Architecture
 
-This is a single-page Next.js app — a **kids YouTube timer** that limits daily screen time using a medal system.
+This is a single-page Next.js app — a **kids YouTube timer** that limits daily screen time using a medal system, plus a **morning weather dashboard** and an idle **screensaver**. It runs on an iPad that is left on a stand.
 
 **Core concept:** The child earns 3 "medal" sessions per day. Each completed timer session consumes one medal (turns it gray). Once all 3 are consumed, the timer is disabled until midnight. State persists in `localStorage` and resets daily.
 
@@ -34,11 +34,31 @@ This is a single-page Next.js app — a **kids YouTube timer** that limits daily
 
 ```
 app/page.tsx
-└── components/timer-app.tsx       ← All state lives here
-    ├── components/timer-controls.tsx  ← Duration selector + Play/Pause/Reset buttons
-    ├── components/timer-progress.tsx  ← MM:SS display + progress bar
-    └── components/medal.tsx           ← SVG medal (gold = available, gray = consumed)
+└── components/app-shell.tsx           ← Top tabs, auto tab selection, idle screensaver
+    ├── components/timer-app.tsx       ← All timer state lives here (always mounted, hidden when inactive)
+    │   ├── components/timer-controls.tsx  ← Duration selector + Play/Pause/Reset buttons
+    │   ├── components/timer-progress.tsx  ← MM:SS display + progress bar
+    │   └── components/medal.tsx           ← SVG medal (gold = available, gray = consumed)
+    ├── components/weather-dashboard.tsx   ← Weather tab (mounted only while shown)
+    │   ├── components/weather-icon.tsx        ← Flat SVG icon per WMO weather code
+    │   └── components/temperature-chart.tsx   ← Hand-written SVG line chart (today solid, yesterday dashed)
+    └── components/screensaver.tsx         ← Black full-screen clock, drifts slowly
 ```
+
+### Tabs, schedule and screensaver (`components/app-shell.tsx`, `lib/schedule.ts`)
+- Two tabs at the top: てんき (weather) / タイマー (timer). Tapping switches manually.
+- **Weekday morning** (Mon–Fri, `MORNING_START_HOUR`–`MORNING_END_HOUR` = 5:00–9:00, device local time, holidays not considered) shows the weather tab; any other time shows the timer. The tab also follows automatically when the clock crosses either boundary (unless the timer is running).
+- **Screensaver**: when the timer is not running and there has been no touch/key input for `SCREENSAVER_IDLE_MS` (30 min), `Screensaver` covers the screen. Any touch or key dismisses it. The idle clock restarts when the timer stops, and when the page becomes visible again.
+- During the weekday-morning window the screensaver is **not** shown — an idle screen switches to the weather tab instead, so the dashboard is readable without touching.
+- `AppShell` polls every 5 s and compares timestamps (no long `setTimeout`), because iPadOS suspends timers while asleep.
+- `TimerApp` must stay mounted so the countdown keeps running while the weather tab is shown; it reports `{ isRunning, timeRemaining }` through `onStatusChange`.
+- The whole app must fit an iPad screen **without scrolling** in both orientations. The medal height in `timer-app.tsx` is derived from the remaining viewport height for this reason — re-check after any layout change.
+
+### Weather (`lib/weather.ts`, `hooks/use-weather.ts`)
+- Data comes from the Open-Meteo forecast API (no API key, CORS-enabled, fetched directly from the browser). Location is fixed in `WEATHER_LOCATION` (知立市内幸町).
+- One request returns yesterday + today hourly values (`past_days=1&forecast_days=1`, `timezone=Asia/Tokyo`).
+- The last response is cached in `localStorage` (`weather-cache-v1`), shown immediately on open, refreshed every 15 min, and discarded when the date changes.
+- `lib/weather.fixture.ts` builds API-shaped data for tests.
 
 ### Key state in `timer-app.tsx`
 - `consumedMedals` (0–3): how many sessions used today; persisted to `localStorage`

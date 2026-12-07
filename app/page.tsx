@@ -1,5 +1,5 @@
-import { TimerApp } from "@/components/timer-app"
+import { AppShell } from "@/components/app-shell"
 
 export default function Page() {
-  return <TimerApp />
+  return <AppShell />
 }

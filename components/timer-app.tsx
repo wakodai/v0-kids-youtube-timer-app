@@ -16,7 +16,17 @@ import {
 } from "@/lib/timer-utils"
 import Image from "next/image"
 
-export function TimerApp() {
+export interface TimerStatus {
+  isRunning: boolean
+  timeRemaining: number
+}
+
+interface TimerAppProps {
+  /** タイマーの状態が変わるたびに呼ばれる (タブの残り時間表示やスクリーンセーバーの判定用) */
+  onStatusChange?: (status: TimerStatus) => void
+}
+
+export function TimerApp({ onStatusChange }: TimerAppProps = {}) {
   const [selectedDuration, setSelectedDuration] = useState(DEFAULT_DURATION)
   const [timeRemaining, setTimeRemaining] = useState(DEFAULT_DURATION)
   const [isRunning, setIsRunning] = useState(false)
@@ -50,6 +60,11 @@ export function TimerApp() {
       date: getTodayString(),
     })
   }, [consumedMedals, selectedDuration, timeRemaining, hydrated])
+
+  // 親 (AppShell) にタイマーの状態を伝える
+  useEffect(() => {
+    onStatusChange?.({ isRunning, timeRemaining })
+  }, [isRunning, timeRemaining, onStatusChange])
 
   // iOS: タップのたびに音をアンロックし、画面オフからの復帰も検知する
   useEffect(() => installAudioUnlock(), [])
@@ -161,7 +176,7 @@ export function TimerApp() {
   if (!hydrated) {
     return (
       <div
-        className="min-h-dvh flex items-center justify-center bg-background"
+        className="min-h-full flex items-center justify-center bg-background"
         data-testid="timer-app-loading"
       >
         <div className="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin" />
@@ -171,10 +186,10 @@ export function TimerApp() {
 
   return (
     <div
-      className="relative min-h-dvh flex flex-col items-center justify-center bg-background px-4 py-4 sm:px-6 sm:py-6"
+      className="relative min-h-full flex flex-col items-center justify-center bg-background px-4 py-3 sm:px-6 sm:py-4"
       data-testid="timer-app"
     >
-      <main className="w-full max-w-xl sm:max-w-2xl flex flex-col items-center gap-5 sm:gap-6 lg:landscape:max-w-6xl lg:landscape:grid lg:landscape:grid-cols-2 lg:landscape:gap-x-12 lg:landscape:gap-y-6 lg:landscape:items-center lg:landscape:justify-items-center">
+      <main className="w-full max-w-xl sm:max-w-2xl flex flex-col items-center gap-4 sm:gap-5 lg:landscape:max-w-6xl lg:landscape:grid lg:landscape:grid-cols-2 lg:landscape:gap-x-12 lg:landscape:gap-y-6 lg:landscape:items-center lg:landscape:justify-items-center">
         <div className="flex items-center justify-center gap-4 sm:gap-6 lg:landscape:col-start-1 lg:landscape:row-start-1">
           <div className="w-24 h-24 sm:w-28 sm:h-28 relative shrink-0">
             <Image
@@ -214,7 +229,9 @@ export function TimerApp() {
                 key={i}
                 index={i + 1}
                 consumed={i < consumedMedals}
-                className="aspect-[6/7] h-[clamp(6rem,min(22dvh,34vw),16rem)] lg:landscape:h-[clamp(6rem,26dvh,15rem)]"
+                // タブレット縦向きでは、タブ・ボタン類 (合計およそ 47rem) を引いた残りの高さにメダルを合わせ、
+                // スクロールなしで収める
+                className="aspect-[6/7] h-[clamp(6rem,min(19dvh,34vw),16rem)] sm:h-[clamp(6rem,min(calc(100dvh-47rem),34vw),16rem)] lg:landscape:h-[clamp(6rem,26dvh,15rem)]"
               />
             ))}
           </div>

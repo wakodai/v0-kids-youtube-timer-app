@@ -1,0 +1,173 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { WeatherDashboard } from "./weather-dashboard"
+import { WEATHER_CACHE_KEY, parseWeatherResponse } from "@/lib/weather"
+import { makeWeatherResponse, type WeatherFixtureOptions } from "@/lib/weather.fixture"
+
+// 2026-12-07 (月) 7:30。時計だけ固定し、タイマーや Promise は本物のまま動かす
+const NOW = new Date(2026, 11, 7, 7, 30, 0)
+
+function mockFetch(options?: WeatherFixtureOptions) {
+  const fetchMock = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => makeWeatherResponse(options),
+  }))
+  vi.stubGlobal("fetch", fetchMock)
+  return fetchMock
+}
+
+describe("WeatherDashboard", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(NOW)
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it("日付・曜日・場所を出す", async () => {
+    mockFetch()
+    render(<WeatherDashboard />)
+    expect(screen.getByTestId("weather-date")).toHaveTextContent("12月7日")
+    expect(screen.getByTestId("weather-weekday")).toHaveTextContent("月曜日")
+    expect(screen.getByText("知立市内幸町")).toBeInTheDocument()
+    await screen.findByTestId("line-today")
+  })
+
+  it("知立市内幸町の天気を取得する", async () => {
+    const fetchMock = mockFetch()
+    render(<WeatherDashboard />)
+    await screen.findByTestId("line-today")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]))
+    expect(url.hostname).toBe("api.open-meteo.com")
+    expect(url.searchParams.get("latitude")).toBe("35.0038")
+    expect(url.searchParams.get("longitude")).toBe("137.0465")
+  })
+
+  it("最高・最低気温と、きのうとの差を出す", async () => {
+    mockFetch()
+    render(<WeatherDashboard />)
+    const panel = await screen.findByRole("region", { name: "きょうの天気" })
+    await within(panel).findByText("最高")
+    expect(within(panel).getByText("17°")).toBeInTheDocument()
+    expect(within(panel).getByText("3°")).toBeInTheDocument()
+    expect(within(panel).getAllByText("前日比 +2°")).toHaveLength(2)
+  })
+
+  it("いまの天気を出す", async () => {
+    mockFetch()
+    render(<WeatherDashboard />)
+    expect(await screen.findByTestId("weather-now-label")).toHaveTextContent("くもり")
+  })
+
+  it("天気のうつりかわりを 3 時間ごとに出し、いまの時間帯に印を付ける", async () => {
+    mockFetch({ code: (h) => (h >= 12 && h < 15 ? 63 : 1) })
+    render(<WeatherDashboard />)
+    const strip = await screen.findByRole("region", { name: "天気のうつりかわり" })
+    const items = within(strip).getAllByRole("listitem")
+    expect(items).toHaveLength(6)
+    expect(items.map((li) => li.textContent?.match(/^\d+時/)?.[0])).toEqual([
+      "6時", "9時", "12時", "15時", "18時", "21時",
+    ])
+    // 7:30 は 6 時のブロック
+    expect(screen.getByTestId("weather-block-6")).toHaveAttribute("aria-current", "time")
+    expect(screen.getByTestId("weather-block-9")).not.toHaveAttribute("aria-current")
+    // 12 時のブロックは雨
+    expect(within(screen.getByTestId("weather-block-12")).getByRole("img", { name: "雨" })).toBeInTheDocument()
+    expect(within(screen.getByTestId("weather-block-9")).getByRole("img", { name: "晴れ" })).toBeInTheDocument()
+  })
+
+  it("気温のグラフは きょう実線・きのう破線で、凡例がある", async () => {
+    mockFetch()
+    render(<WeatherDashboard />)
+    const todayLine = await screen.findByTestId("line-today")
+    expect(todayLine).not.toHaveAttribute("stroke-dasharray")
+    expect(screen.getByTestId("line-yesterday")).toHaveAttribute("stroke-dasharray")
+    const legend = screen.getByRole("list", { name: "凡例" })
+    expect(within(legend).getByText("きょう")).toBeInTheDocument()
+    expect(within(legend).getByText("きのう")).toBeInTheDocument()
+    expect(screen.getByTestId("now-marker")).toBeInTheDocument()
+  })
+
+  it("このあと雨が降りそうなら、かさの案内を出す", async () => {
+    mockFetch({ probability: (h) => (h === 16 ? 80 : 10) })
+    render(<WeatherDashboard />)
+    const tile = await screen.findByTestId("rain-tile")
+    expect(tile).toHaveTextContent("80%")
+    expect(tile).toHaveTextContent("かさが いるよ")
+  })
+
+  it("すでに過ぎた時間の雨では、かさの案内を出さない", async () => {
+    mockFetch({ probability: (h) => (h === 3 ? 90 : 10) })
+    render(<WeatherDashboard />)
+    const tile = await screen.findByTestId("rain-tile")
+    expect(tile).toHaveTextContent("10%")
+    expect(tile).not.toHaveTextContent("かさが いるよ")
+  })
+
+  it("取得に失敗したら案内を出し、「もういちど」で取り直せる", async () => {
+    const fetchMock = vi.fn<() => Promise<unknown>>(async () => {
+      throw new Error("offline")
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    const user = userEvent.setup()
+    render(<WeatherDashboard />)
+    expect(await screen.findByRole("alert")).toHaveTextContent("天気を よみこめませんでした")
+    // 日付は天気が取れなくても出る
+    expect(screen.getByTestId("weather-date")).toHaveTextContent("12月7日")
+
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => makeWeatherResponse(),
+    }))
+    await user.click(screen.getByRole("button", { name: /もういちど/ }))
+    expect(await screen.findByTestId("line-today")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("新しいキャッシュがあれば、通信せずにそれを出す", async () => {
+    const cached = parseWeatherResponse(makeWeatherResponse(), "2026-12-07", NOW.getTime() - 60_000)
+    localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(cached))
+    const fetchMock = mockFetch()
+    render(<WeatherDashboard />)
+    expect(screen.getByTestId("line-today")).toBeInTheDocument()
+    expect(screen.getByTestId("weather-updated")).toHaveTextContent("7:29 更新")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("古いキャッシュはまず表示し、裏で取り直す", async () => {
+    const cached = parseWeatherResponse(
+      makeWeatherResponse(),
+      "2026-12-07",
+      NOW.getTime() - 60 * 60_000
+    )
+    localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(cached))
+    const fetchMock = mockFetch()
+    render(<WeatherDashboard />)
+    expect(screen.getByTestId("weather-updated")).toHaveTextContent("6:30 更新")
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByTestId("weather-updated")).toHaveTextContent("7:30 更新"))
+  })
+
+  it("前の日のキャッシュは使わない", async () => {
+    const cached = parseWeatherResponse(
+      makeWeatherResponse({ today: "2026-12-06", yesterday: "2026-12-05" }),
+      "2026-12-06",
+      NOW.getTime() - 60_000
+    )
+    localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(cached))
+    const fetchMock = mockFetch()
+    render(<WeatherDashboard />)
+    expect(screen.queryByTestId("line-today")).not.toBeInTheDocument()
+    await screen.findByTestId("line-today")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
