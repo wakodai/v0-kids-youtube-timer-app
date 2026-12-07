@@ -70,7 +70,7 @@ describe("WeatherDashboard", () => {
     mockFetch({ code: (h) => (h >= 12 && h < 15 ? 63 : 1) })
     render(<WeatherDashboard />)
     const strip = await screen.findByRole("region", { name: "天気のうつりかわり" })
-    const items = within(strip).getAllByRole("listitem")
+    const items = within(within(strip).getByRole("list", { name: "時間帯ごとの天気" })).getAllByRole("listitem")
     expect(items).toHaveLength(6)
     expect(items.map((li) => li.textContent?.match(/^\d+時/)?.[0])).toEqual([
       "6時", "9時", "12時", "15時", "18時", "21時",
@@ -95,22 +95,39 @@ describe("WeatherDashboard", () => {
     expect(screen.getByTestId("now-marker")).toBeInTheDocument()
   })
 
-  it("このあと雨が降りそうなら、かさの案内を出す", async () => {
-    mockFetch({ probability: (h) => (h === 16 ? 80 : 10) })
-    render(<WeatherDashboard />)
-    const tile = await screen.findByTestId("rain-tile")
-    expect(tile).toHaveTextContent("80%")
-    expect(tile).toHaveTextContent("かさが いるよ")
-  })
-
-  it("天気のうつりかわりに、時間帯ごとの降水確率を出す", async () => {
+  it("降水確率は、天気・気温とは別の行に時間帯ごとに出す", async () => {
     mockFetch({ probability: (h) => (h === 13 ? 70 : h === 20 ? 100 : 10) })
     render(<WeatherDashboard />)
+    const strip = await screen.findByRole("region", { name: "天気のうつりかわり" })
+    expect(within(strip).getByRole("heading", { name: "降水確率" })).toBeInTheDocument()
+
+    const rainRow = within(strip).getByRole("list", { name: "時間帯ごとの降水確率" })
+    const values = within(rainRow).getAllByRole("listitem")
+    expect(values.map((li) => li.textContent)).toEqual([
+      "6時 10%", "9時 10%", "12時 70%", "15時 10%", "18時 100%", "21時 10%",
+    ])
+    // 天気・気温の行には降水確率を入れない
+    const weatherRow = within(strip).getByRole("list", { name: "時間帯ごとの天気" })
+    expect(weatherRow).not.toHaveTextContent("%")
+  })
+
+  it("降水確率が 50% 以上の時間帯だけ目立たせる", async () => {
+    mockFetch({ probability: (h) => (h === 13 ? 50 : h === 20 ? 100 : 49) })
+    render(<WeatherDashboard />)
     await screen.findByRole("region", { name: "天気のうつりかわり" })
-    expect(screen.getByTestId("weather-block-rain-9")).toHaveTextContent("10%")
-    // 13 時台の 70% は 12 時のブロックに入る
-    expect(screen.getByTestId("weather-block-rain-12")).toHaveTextContent("70%")
-    expect(screen.getByTestId("weather-block-rain-18")).toHaveTextContent("100%")
+    expect(screen.getByTestId("weather-block-rain-9")).not.toHaveAttribute("data-rainy")
+    expect(screen.getByTestId("weather-block-rain-12")).toHaveAttribute("data-rainy", "true")
+    expect(screen.getByTestId("weather-block-rain-18")).toHaveAttribute("data-rainy", "true")
+  })
+
+  it("最高・最低気温の並びに降水確率のタイルは出さない", async () => {
+    mockFetch({ probability: () => 90 })
+    render(<WeatherDashboard />)
+    const panel = await screen.findByRole("region", { name: "きょうの天気" })
+    await within(panel).findByText("最高")
+    expect(within(panel).getByText("最低")).toBeInTheDocument()
+    expect(within(panel).queryByText("降水確率")).not.toBeInTheDocument()
+    expect(panel).not.toHaveTextContent("%")
   })
 
   it("天気の名前が長いときは、文字を小さくして 1 行に収める", async () => {
@@ -120,14 +137,6 @@ describe("WeatherDashboard", () => {
     expect(label).toHaveTextContent("晴れ時々くもり")
     expect(label.className).toContain("sm:text-2xl")
     expect(label.className).not.toContain("sm:text-4xl")
-  })
-
-  it("すでに過ぎた時間の雨では、かさの案内を出さない", async () => {
-    mockFetch({ probability: (h) => (h === 3 ? 90 : 10) })
-    render(<WeatherDashboard />)
-    const tile = await screen.findByTestId("rain-tile")
-    expect(tile).toHaveTextContent("10%")
-    expect(tile).not.toHaveTextContent("かさが いるよ")
   })
 
   it("取得に失敗したら案内を出し、「もういちど」で取り直せる", async () => {

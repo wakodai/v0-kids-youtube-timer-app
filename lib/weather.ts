@@ -248,15 +248,6 @@ export function summarizeBlocks(
   })
 }
 
-/** fromHour 時台から 1 日の終わりまでの、最大の降水確率 */
-export function maxPrecipitationFrom(day: DayWeather, fromHour: number): number | null {
-  const probs = day.hours
-    .filter((h) => h.hour >= fromHour)
-    .map((h) => h.precipitationProbability)
-    .filter((p): p is number => p !== null)
-  return probs.length ? Math.max(...probs) : null
-}
-
 function defaultStorage(): Storage | null {
   try {
     return typeof window === "undefined" ? null : window.localStorage

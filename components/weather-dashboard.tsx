@@ -14,14 +14,13 @@ import {
   WEATHER_LOCATION,
   type WeatherData,
   type WeatherKind,
-  maxPrecipitationFrom,
   summarizeBlocks,
   weatherKind,
   weatherLabel,
 } from "@/lib/weather"
 
-/** 傘をすすめる降水確率 (%) */
-const UMBRELLA_THRESHOLD = 50
+/** この降水確率 (%) 以上の時間帯を、雨として目立たせる */
+const RAINY_THRESHOLD = 50
 
 function degrees(value: number | null): string {
   if (value === null) return "—"
@@ -59,62 +58,27 @@ interface StatTileProps {
   label: string
   icon: React.ReactNode
   value: string
-  /** 値のうしろに小さく添える単位 ("%" など) */
-  unit?: string
   valueClassName?: string
   note?: string | null
-  /** 目立たせる (塗りつぶして白抜きにする) */
-  highlight?: boolean
-  /** 数字をひとまわり大きくする (幅の広いタイル用) */
-  large?: boolean
-  testId?: string
 }
 
-// 数字の大きさ。横向きは左の列が細いので、"100%" や "−10°" がはみ出さないよう画面幅に合わせる
-const VALUE_SIZE = "text-4xl sm:text-5xl lg:landscape:text-[clamp(1.75rem,3.6vw,3rem)]"
-const VALUE_SIZE_LARGE =
-  "text-5xl sm:text-[clamp(3rem,7vw,3.75rem)] lg:landscape:text-[clamp(2.25rem,4.6vw,3.75rem)]"
-
-function StatTile({
-  label,
-  icon,
-  value,
-  unit,
-  valueClassName,
-  note,
-  highlight = false,
-  large = false,
-  testId,
-}: StatTileProps) {
+function StatTile({ label, icon, value, valueClassName, note }: StatTileProps) {
   return (
-    <div
-      data-testid={testId}
-      className={cn(
-        "flex flex-col items-center justify-center rounded-2xl px-1 py-3 text-center shadow-sm",
-        highlight ? "bg-blue-600 text-white" : "bg-card/85"
-      )}
-    >
-      <dt
-        className={cn(
-          "flex items-center gap-1 text-sm font-bold whitespace-nowrap sm:text-base",
-          highlight ? "text-white" : "text-muted-foreground"
-        )}
-      >
+    <div className="flex flex-col items-center justify-center rounded-2xl bg-card/85 px-1 py-3 text-center shadow-sm">
+      <dt className="flex items-center gap-1 text-sm font-bold whitespace-nowrap text-muted-foreground sm:text-base">
         {icon}
         {label}
       </dt>
-      <dd className={cn("leading-tight font-bold", large ? VALUE_SIZE_LARGE : VALUE_SIZE, valueClassName)}>
-        {value}
-        {unit && <span className="text-[0.55em]">{unit}</span>}
-      </dd>
+      {/* 横向きは左の列が細いので、画面幅に合わせた大きさにする */}
       <dd
         className={cn(
-          "min-h-5 text-xs whitespace-nowrap sm:text-sm",
-          highlight ? "font-bold text-white" : "font-medium text-muted-foreground"
+          "text-5xl leading-tight font-bold lg:landscape:text-[clamp(2.25rem,4.6vw,3.75rem)]",
+          valueClassName
         )}
       >
-        {note}
+        {value}
       </dd>
+      <dd className="min-h-5 text-xs font-medium whitespace-nowrap text-muted-foreground sm:text-sm">{note}</dd>
     </div>
   )
 }
@@ -127,8 +91,6 @@ function TodayPanel({ now, data, className }: { now: Date; data: WeatherData | n
   const temperature = data?.current?.temperature ?? hourPoint?.temperature ?? null
   const isDay = data?.current?.isDay ?? hourPoint?.isDay ?? true
   const nowLabel = weatherLabel(code)
-  const rainChance = data ? maxPrecipitationFrom(data.today, hour) : null
-  const needsUmbrella = rainChance !== null && rainChance >= UMBRELLA_THRESHOLD
 
   return (
     <section
@@ -184,8 +146,7 @@ function TodayPanel({ now, data, className }: { now: Date; data: WeatherData | n
             </div>
           </div>
 
-          {/* 降水確率は数字を大きく見せたいので、タイルを広めにとる */}
-          <dl className="grid flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.35fr)] gap-2 sm:gap-3">
+          <dl className="grid flex-1 grid-cols-2 gap-2 sm:gap-3">
             <StatTile
               label="最高"
               icon={<ArrowUp className="size-4 text-red-600" aria-hidden="true" />}
@@ -200,17 +161,6 @@ function TodayPanel({ now, data, className }: { now: Date; data: WeatherData | n
               valueClassName="text-blue-600"
               note={compareWithYesterday(data.today.temperatureMin, data.yesterday?.temperatureMin)}
             />
-            <StatTile
-              testId="rain-tile"
-              label="降水確率"
-              icon={<Umbrella className="size-4" aria-hidden="true" />}
-              value={rainChance === null ? "—" : String(rainChance)}
-              unit={rainChance === null ? undefined : "%"}
-              valueClassName={needsUmbrella ? "text-white" : "text-foreground"}
-              note={needsUmbrella ? "かさが いるよ" : "このあと最大"}
-              highlight={needsUmbrella}
-              large
-            />
           </dl>
         </div>
       )}
@@ -220,43 +170,64 @@ function TodayPanel({ now, data, className }: { now: Date; data: WeatherData | n
 
 function HourlyStrip({ now, data, className }: { now: Date; data: WeatherData; className?: string }) {
   const hour = now.getHours()
-  const blocks = summarizeBlocks(data.today)
+  const blocks = summarizeBlocks(data.today).map((block) => ({
+    ...block,
+    isNow: hour >= block.startHour && hour < block.startHour + BLOCK_SPAN_HOURS,
+    isPast: hour >= block.startHour + BLOCK_SPAN_HOURS,
+  }))
   return (
     <section aria-label="天気のうつりかわり" className={cn("rounded-3xl border border-border bg-card p-3 sm:p-4", className)}>
       <h2 className="mb-2 px-1 text-base font-bold text-muted-foreground">天気のうつりかわり</h2>
-      <ol className="grid grid-cols-6 gap-1 sm:gap-2">
+      <ol aria-label="時間帯ごとの天気" className="grid grid-cols-6 gap-1 sm:gap-2">
+        {blocks.map((block) => (
+          <li
+            key={block.startHour}
+            data-testid={`weather-block-${block.startHour}`}
+            aria-current={block.isNow ? "time" : undefined}
+            className={cn(
+              "flex flex-col items-center gap-0.5 rounded-2xl px-1 pt-2 pb-1.5",
+              block.isNow && "bg-primary/10 ring-2 ring-primary",
+              block.isPast && "opacity-45"
+            )}
+          >
+            <span className="text-base font-bold tabular-nums text-foreground sm:text-lg">{block.startHour}時</span>
+            <WeatherIcon code={block.weatherCode} isDay={block.isDay} className="size-11 sm:size-12" />
+            <span className="text-xl font-bold text-foreground sm:text-2xl">{degrees(block.temperature)}</span>
+          </li>
+        ))}
+      </ol>
+
+      {/* 降水確率は天気・気温とは別の行にして、上の列と位置をそろえる */}
+      <div className="mt-2 flex items-center gap-2 px-1">
+        <h3 className="flex items-center gap-1 text-sm font-bold text-muted-foreground">
+          <Umbrella className="size-4" aria-hidden="true" />
+          降水確率
+        </h3>
+        <div className="h-px flex-1 bg-border" aria-hidden="true" />
+      </div>
+      <ol aria-label="時間帯ごとの降水確率" className="mt-1 grid grid-cols-6 gap-1 sm:gap-2">
         {blocks.map((block) => {
-          const isNow = hour >= block.startHour && hour < block.startHour + BLOCK_SPAN_HOURS
-          const isPast = hour >= block.startHour + BLOCK_SPAN_HOURS
-          const rainy =
-            block.precipitationProbability !== null && block.precipitationProbability >= UMBRELLA_THRESHOLD
+          const chance = block.precipitationProbability
+          const rainy = chance !== null && chance >= RAINY_THRESHOLD
           return (
             <li
               key={block.startHour}
-              data-testid={`weather-block-${block.startHour}`}
-              aria-current={isNow ? "time" : undefined}
-              className={cn(
-                "flex flex-col items-center gap-0.5 rounded-2xl px-1 py-2",
-                isNow && "bg-primary/10 ring-2 ring-primary",
-                isPast && "opacity-45"
-              )}
+              data-testid={`weather-block-rain-${block.startHour}`}
+              data-rainy={rainy ? "true" : undefined}
+              className={cn("flex justify-center", block.isPast && "opacity-45")}
             >
-              <span className="text-base font-bold tabular-nums text-foreground sm:text-lg">{block.startHour}時</span>
-              <WeatherIcon code={block.weatherCode} isDay={block.isDay} className="size-11 sm:size-14" />
-              <span className="text-xl font-bold text-foreground sm:text-2xl">{degrees(block.temperature)}</span>
+              <span className="sr-only">{block.startHour}時 </span>
               <span
-                data-testid={`weather-block-rain-${block.startHour}`}
                 className={cn(
-                  "flex items-baseline gap-0.5 text-base leading-tight tabular-nums sm:text-[1.375rem]",
-                  rainy ? "font-bold text-blue-700" : "font-semibold text-muted-foreground"
+                  "rounded-full px-1.5 py-0.5 text-base leading-tight font-bold tabular-nums sm:px-3 sm:text-2xl",
+                  rainy ? "bg-blue-600 text-white" : "text-muted-foreground"
                 )}
               >
-                <Umbrella className="size-3.5 self-center sm:size-[1.125rem]" aria-hidden="true" />
-                {block.precipitationProbability === null ? (
+                {chance === null ? (
                   "—"
                 ) : (
                   <>
-                    {block.precipitationProbability}
+                    {chance}
                     <span className="text-[0.7em]">%</span>
                   </>
                 )}
@@ -283,7 +254,7 @@ export const WeatherDashboard = memo(function WeatherDashboard({ className }: { 
     <div
       data-testid="weather-dashboard"
       className={cn(
-        "grid h-full min-h-[38rem] grid-rows-[auto_auto_minmax(14rem,1fr)_auto] gap-3 p-3 sm:gap-4 sm:p-4",
+        "grid h-full min-h-[38rem] grid-rows-[auto_auto_minmax(13rem,1fr)_auto] gap-3 p-3 sm:gap-4 sm:p-4",
         "lg:landscape:min-h-[30rem] lg:landscape:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] lg:landscape:grid-rows-[auto_minmax(0,1fr)_auto]",
         className
       )}

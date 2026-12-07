@@ -5,7 +5,6 @@ import {
   buildWeatherUrl,
   fetchWeather,
   loadCachedWeather,
-  maxPrecipitationFrom,
   parseWeatherResponse,
   saveCachedWeather,
   summarizeBlocks,
@@ -166,19 +165,6 @@ describe("summarizeBlocks", () => {
     expect(nine.isDay).toBe(true)
     expect(blocks[0].weatherCode).toBe(1)
     expect(blocks[5].isDay).toBe(false)
-  })
-})
-
-describe("maxPrecipitationFrom", () => {
-  it("指定した時刻以降の最大の降水確率を返す", () => {
-    const data = parseWeatherResponse(
-      makeWeatherResponse({ probability: (h) => (h === 5 ? 100 : h === 20 ? 70 : 10) }),
-      TODAY,
-      0
-    )
-    expect(maxPrecipitationFrom(data.today, 0)).toBe(100)
-    expect(maxPrecipitationFrom(data.today, 7)).toBe(70)
-    expect(maxPrecipitationFrom(data.today, 21)).toBe(10)
   })
 })
 
