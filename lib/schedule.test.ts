@@ -7,6 +7,7 @@ import {
   isIdle,
   isWeekdayMorning,
   localDateKey,
+  parseDateKey,
   weekdayJa,
 } from "./schedule"
 
@@ -78,6 +79,15 @@ describe("日付と時刻の表示", () => {
     expect(formatClock(mon(7, 5))).toBe("7:05")
     expect(formatClock(mon(0, 0))).toBe("0:00")
     expect(formatClock(mon(23, 59))).toBe("23:59")
+  })
+
+  it("parseDateKey は YYYY-MM-DD をその日の Date にする", () => {
+    const date = parseDateKey("2026-12-12")
+    expect(date).not.toBeNull()
+    expect(localDateKey(date as Date)).toBe("2026-12-12")
+    expect(weekdayJa(date as Date)).toBe("土")
+    expect(parseDateKey("2026-12")).toBeNull()
+    expect(parseDateKey("こわれた値")).toBeNull()
   })
 
   it("localDateKey はローカル日付の YYYY-MM-DD を返す", () => {

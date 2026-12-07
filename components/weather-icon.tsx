@@ -6,6 +6,8 @@ interface WeatherIconProps {
   code: number | null
   /** 夜は太陽の代わりに月を描く */
   isDay?: boolean
+  /** 飾りとして使う (読み上げない)。まわりの要素が天気の名前を持つとき用 */
+  decorative?: boolean
   className?: string
 }
 
@@ -139,13 +141,14 @@ function glyph(kind: WeatherKind, isDay: boolean) {
 }
 
 /** 天気コードに対応する、塗りのアイコン (メダルと同じフラットな SVG) */
-export function WeatherIcon({ code, isDay = true, className }: WeatherIconProps) {
+export function WeatherIcon({ code, isDay = true, decorative = false, className }: WeatherIconProps) {
   const kind = weatherKind(code)
   return (
     <svg
       viewBox="0 0 64 64"
-      role="img"
-      aria-label={weatherLabel(code)}
+      role={decorative ? undefined : "img"}
+      aria-label={decorative ? undefined : weatherLabel(code)}
+      aria-hidden={decorative ? "true" : undefined}
       data-weather-kind={kind}
       className={cn("shrink-0", className)}
     >

@@ -52,6 +52,14 @@ export function formatClock(date: Date): string {
   return `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`
 }
 
+/** "YYYY-MM-DD" をローカル時刻の Date (その日の正午) にする。壊れた文字列なら null */
+export function parseDateKey(key: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key)
+  if (!match) return null
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
 /** ローカル日付の "YYYY-MM-DD" */
 export function localDateKey(date: Date): string {
   const y = date.getFullYear()

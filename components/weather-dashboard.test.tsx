@@ -99,7 +99,8 @@ describe("WeatherDashboard", () => {
     mockFetch({ probability: (h) => (h === 13 ? 70 : h === 20 ? 100 : 10) })
     render(<WeatherDashboard />)
     const strip = await screen.findByRole("region", { name: "天気のうつりかわり" })
-    expect(within(strip).getByRole("heading", { name: "降水確率" })).toBeInTheDocument()
+    // 行の見出し (縦向き用と横向き用の 2 つを CSS で出し分けている)
+    expect(within(strip).getAllByText("降水確率").length).toBeGreaterThan(0)
 
     const rainRow = within(strip).getByRole("list", { name: "時間帯ごとの降水確率" })
     const values = within(rainRow).getAllByRole("listitem")
@@ -118,6 +119,74 @@ describe("WeatherDashboard", () => {
     expect(screen.getByTestId("weather-block-rain-9")).not.toHaveAttribute("data-rainy")
     expect(screen.getByTestId("weather-block-rain-12")).toHaveAttribute("data-rainy", "true")
     expect(screen.getByTestId("weather-block-rain-18")).toHaveAttribute("data-rainy", "true")
+  })
+
+  describe("週間天気", () => {
+    it("あすから 7 日ぶんを、日付と曜日つきで出す", async () => {
+      mockFetch()
+      render(<WeatherDashboard />)
+      const weekly = await screen.findByRole("region", { name: "週間天気" })
+      const days = within(weekly).getAllByRole("listitem")
+      expect(days).toHaveLength(7)
+      // 2026-12-07 は月曜なので、あすは 8 日 (火)
+      expect(days.map((li) => li.textContent?.match(/^\d+\(.\)/)?.[0])).toEqual([
+        "8(火)", "9(水)", "10(木)", "11(金)", "12(土)", "13(日)", "14(月)",
+      ])
+    })
+
+    it("天気のうつりかわりの上 (前) に置く", async () => {
+      mockFetch()
+      render(<WeatherDashboard />)
+      const weekly = await screen.findByRole("region", { name: "週間天気" })
+      const strip = screen.getByRole("region", { name: "天気のうつりかわり" })
+      const today = screen.getByRole("region", { name: "きょうの天気" })
+      expect(today.compareDocumentPosition(weekly) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(weekly.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it("日ごとの最高・最低気温と降水確率を出す", async () => {
+      mockFetch({ weekProbability: (day) => (day === 3 ? 80 : 20) })
+      render(<WeatherDashboard />)
+      await screen.findByRole("region", { name: "週間天気" })
+      // あす: 最高 18 / 最低 4。3 日後 (12/10): 最高 20 / 最低 6
+      expect(screen.getByTestId("weather-day-2026-12-08")).toHaveTextContent("最高 18°")
+      expect(screen.getByTestId("weather-day-2026-12-08")).toHaveTextContent("最低 4°")
+      expect(screen.getByTestId("weather-day-rain-2026-12-08")).toHaveTextContent("20%")
+      expect(screen.getByTestId("weather-day-2026-12-10")).toHaveTextContent("最高 20°")
+      expect(screen.getByTestId("weather-day-rain-2026-12-10")).toHaveTextContent("80%")
+    })
+
+    it("1 日を通して同じ天気なら、マークは 1 つ", async () => {
+      mockFetch({ weekCode: () => 3 })
+      render(<WeatherDashboard />)
+      await screen.findByRole("region", { name: "週間天気" })
+      const day = screen.getByTestId("weather-day-2026-12-08")
+      expect(within(day).getAllByRole("img")).toHaveLength(1)
+      expect(within(day).getByRole("img", { name: "くもり" })).toBeInTheDocument()
+    })
+
+    it("午前と午後で天気が違う日は「のち」で 2 つ並べる", async () => {
+      mockFetch({
+        // あす: 午前は雨、午後は快晴
+        weekCode: (day, hour) => (day === 1 ? (hour < 12 ? 63 : 0) : 3),
+        weekProbability: (day, hour) => (day === 1 && hour < 12 ? 90 : 10),
+      })
+      render(<WeatherDashboard />)
+      await screen.findByRole("region", { name: "週間天気" })
+      const day = screen.getByTestId("weather-day-2026-12-08")
+      expect(within(day).getByRole("img", { name: "雨のち快晴" })).toBeInTheDocument()
+      expect(day.querySelectorAll("svg[data-weather-kind]")).toHaveLength(2)
+      // ほかの日は 1 つのまま
+      expect(screen.getByTestId("weather-day-2026-12-09").querySelectorAll("svg[data-weather-kind]")).toHaveLength(1)
+    })
+
+    it("あす以降のデータが無いときは、その旨を出す", async () => {
+      mockFetch({ weekDays: 0 })
+      render(<WeatherDashboard />)
+      const weekly = await screen.findByRole("region", { name: "週間天気" })
+      expect(weekly).toHaveTextContent("週間天気は まだ ありません")
+      expect(within(weekly).queryAllByRole("listitem")).toHaveLength(0)
+    })
   })
 
   it("最高・最低気温の並びに降水確率のタイルは出さない", async () => {

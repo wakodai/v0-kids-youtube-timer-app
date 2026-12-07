@@ -13,7 +13,10 @@ export const WEATHER_REFRESH_MS = 15 * 60 * 1000
 /** 失敗したあと、次に試すまでの最短間隔 */
 export const WEATHER_RETRY_MS = 2 * 60 * 1000
 
-export const WEATHER_CACHE_KEY = "weather-cache-v1"
+export const WEATHER_CACHE_KEY = "weather-cache-v2"
+
+/** 週間天気に出す日数 (あす以降) */
+export const WEEK_DAYS = 7
 
 export type WeatherKind =
   | "clear"
@@ -51,9 +54,25 @@ export interface CurrentWeather {
   isDay: boolean
 }
 
+/** 週間天気の 1 日ぶん */
+export interface DailyForecast {
+  /** "YYYY-MM-DD" */
+  date: string
+  /** 午前 (6〜11 時台) を代表する天気コード */
+  morningCode: number | null
+  /** 午後 (12〜17 時台) を代表する天気コード */
+  afternoonCode: number | null
+  temperatureMax: number | null
+  temperatureMin: number | null
+  /** その日の最大の降水確率 (%) */
+  precipitationProbability: number | null
+}
+
 export interface WeatherData {
   today: DayWeather
   yesterday: DayWeather | null
+  /** あす以降の週間天気 (日付順、最大 WEEK_DAYS 日) */
+  week: DailyForecast[]
   current: CurrentWeather | null
   /** 取得した時刻 (epoch ms) */
   fetchedAt: number
@@ -66,11 +85,12 @@ export function buildWeatherUrl(
     latitude: String(location.latitude),
     longitude: String(location.longitude),
     hourly: "temperature_2m,weather_code,precipitation_probability,is_day",
-    daily: "temperature_2m_max,temperature_2m_min",
+    daily: "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max",
     current: "temperature_2m,weather_code,is_day",
     timezone: "Asia/Tokyo",
+    // きのう (グラフの破線用) + きょう + 週間天気の 7 日
     past_days: "1",
-    forecast_days: "1",
+    forecast_days: String(1 + WEEK_DAYS),
   })
   return `https://api.open-meteo.com/v1/forecast?${params.toString()}`
 }
@@ -108,6 +128,70 @@ export function weatherLabel(code: number | null | undefined): string {
   if (code === 85 || code === 86) return "にわか雪"
   if (code >= 95) return "雷雨"
   return "—"
+}
+
+/** 雨・雪など、降るものの天気コードか */
+export function isWetCode(code: number | null | undefined): boolean {
+  const kind = weatherKind(code)
+  return kind === "drizzle" || kind === "rain" || kind === "snow" || kind === "thunder"
+}
+
+export const MORNING_HOURS = [6, 12] as const
+export const AFTERNOON_HOURS = [12, 18] as const
+/** この降水確率 (%) に届かない雨のコードは、降るとは数えない */
+const WET_PROBABILITY = 50
+/** 半日のうち、これだけの時間降るなら雨・雪の日として扱う */
+const WET_HOURS = 2
+// 降らない天気の、くもっている順
+const DRY_ORDER: WeatherKind[] = ["clear", "partly", "fog", "cloudy"]
+
+/**
+ * ある時間帯 (fromHour 以上 toHour 未満) を代表する天気コードを決める。
+ *
+ * 予報モデルは 0.1mm でも降ると「小雨」のコードを出すので、1 日でいちばん崩れたコードを
+ * そのまま使うと、ほとんどの日が雨のマークになってしまう。そこで:
+ * - 雨・雪のコードで、かつ降水確率が 50% 以上の時間が 2 時間以上あれば、その中でいちばん強いもの
+ * - そうでなければ、いちばん長く続く天気 (確率の低い雨のコードは「くもり」に数える)
+ */
+export function representativeCode(
+  hours: HourlyPoint[],
+  fromHour: number,
+  toHour: number
+): number | null {
+  const slots = hours.filter((h) => h.hour >= fromHour && h.hour < toHour && h.weatherCode !== null)
+  if (slots.length === 0) return null
+
+  const wet = slots.filter(
+    (h) =>
+      isWetCode(h.weatherCode) &&
+      (h.precipitationProbability === null || h.precipitationProbability >= WET_PROBABILITY)
+  )
+  if (wet.length >= WET_HOURS) return Math.max(...wet.map((h) => h.weatherCode as number))
+
+  // 降らない天気の中で、いちばん多いもの。同数ならくもっているほうを選ぶ
+  const counts = new Map<WeatherKind, { count: number; code: number }>()
+  for (const slot of slots) {
+    const code = isWetCode(slot.weatherCode) ? 3 : (slot.weatherCode as number)
+    const kind = weatherKind(code)
+    const entry = counts.get(kind)
+    if (entry) {
+      entry.count += 1
+      entry.code = Math.max(entry.code, code)
+    } else {
+      counts.set(kind, { count: 1, code })
+    }
+  }
+  let best: { kind: WeatherKind; count: number; code: number } | null = null
+  for (const [kind, entry] of counts) {
+    if (
+      best === null ||
+      entry.count > best.count ||
+      (entry.count === best.count && DRY_ORDER.indexOf(kind) > DRY_ORDER.indexOf(best.kind))
+    ) {
+      best = { kind, ...entry }
+    }
+  }
+  return best ? best.code : null
 }
 
 function num(value: unknown): number | null {
@@ -190,13 +274,38 @@ export function parseWeatherResponse(
   const dailyTimes = arr(daily.time)
   const dailyMax = arr(daily.temperature_2m_max)
   const dailyMin = arr(daily.temperature_2m_min)
-  for (const day of [today, yesterday]) {
-    if (!day) continue
+  const dailyCode = arr(daily.weather_code)
+  const dailyProb = arr(daily.precipitation_probability_max)
+  for (const day of [...days.values()]) {
     const idx = dailyTimes.indexOf(day.date)
     const fromHourly = extremes(day)
     day.temperatureMax = (idx >= 0 ? num(dailyMax[idx]) : null) ?? fromHourly.max
     day.temperatureMin = (idx >= 0 ? num(dailyMin[idx]) : null) ?? fromHourly.min
   }
+
+  // あす以降を週間天気にする
+  const week: DailyForecast[] = [...days.keys()]
+    .filter((d) => d > todayKey)
+    .sort()
+    .slice(0, WEEK_DAYS)
+    .map((date) => {
+      const day = days.get(date) as DayWeather
+      const idx = dailyTimes.indexOf(date)
+      // 時間ごとの値が無い日は、1 日単位のコードで代用する
+      const fallbackCode = idx >= 0 ? num(dailyCode[idx]) : null
+      const probs = day.hours
+        .map((h) => h.precipitationProbability)
+        .filter((p): p is number => p !== null)
+      return {
+        date,
+        morningCode: representativeCode(day.hours, ...MORNING_HOURS) ?? fallbackCode,
+        afternoonCode: representativeCode(day.hours, ...AFTERNOON_HOURS) ?? fallbackCode,
+        temperatureMax: day.temperatureMax,
+        temperatureMin: day.temperatureMin,
+        precipitationProbability:
+          (idx >= 0 ? num(dailyProb[idx]) : null) ?? (probs.length ? Math.max(...probs) : null),
+      }
+    })
 
   const cur = root.current as Record<string, unknown> | undefined
   const current: CurrentWeather | null = cur
@@ -207,7 +316,7 @@ export function parseWeatherResponse(
       }
     : null
 
-  return { today, yesterday, current, fetchedAt }
+  return { today, yesterday, week, current, fetchedAt }
 }
 
 export interface WeatherBlock {
@@ -271,7 +380,8 @@ export function loadCachedWeather(
       typeof data.fetchedAt !== "number" ||
       data.today?.date !== todayKey ||
       !Array.isArray(data.today.hours) ||
-      data.today.hours.length !== 24
+      data.today.hours.length !== 24 ||
+      !Array.isArray(data.week)
     ) {
       return null
     }

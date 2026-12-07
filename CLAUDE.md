@@ -39,7 +39,7 @@ app/page.tsx
     │   ├── components/timer-controls.tsx  ← Duration selector + Play/Pause/Reset buttons
     │   ├── components/timer-progress.tsx  ← MM:SS display + progress bar
     │   └── components/medal.tsx           ← SVG medal (gold = available, gray = consumed)
-    ├── components/weather-dashboard.tsx   ← Weather tab (mounted only while shown)
+    ├── components/weather-dashboard.tsx   ← Weather tab (mounted only while shown): today, weekly, hourly strip, chart
     │   ├── components/weather-icon.tsx        ← Flat SVG icon per WMO weather code
     │   └── components/temperature-chart.tsx   ← Hand-written SVG line chart (today solid, yesterday dashed)
     └── components/screensaver.tsx         ← Black full-screen clock, drifts slowly
@@ -56,8 +56,10 @@ app/page.tsx
 
 ### Weather (`lib/weather.ts`, `hooks/use-weather.ts`)
 - Data comes from the Open-Meteo forecast API (no API key, CORS-enabled, fetched directly from the browser). Location is fixed in `WEATHER_LOCATION` (知立市内幸町).
-- One request returns yesterday + today hourly values (`past_days=1&forecast_days=1`, `timezone=Asia/Tokyo`).
-- The last response is cached in `localStorage` (`weather-cache-v1`), shown immediately on open, refreshed every 15 min, and discarded when the date changes.
+- One request returns hourly values for yesterday, today and the next 7 days (`past_days=1&forecast_days=8`, `timezone=Asia/Tokyo`). Yesterday is only used for the dashed line in the chart.
+- **Weekly forecast icons** are derived from hourly data, not from the API's daily `weather_code`. The daily code is "the most severe weather of the day", and the model emits drizzle (51) for 0.1 mm, so almost every day would show rain. `representativeCode()` picks one code for the morning (6–11) and one for the afternoon (12–17): a wet code only counts when its precipitation probability is ≥ 50%, and it wins when there are ≥ 2 such hours; otherwise the most frequent dry weather wins. When the two halves differ, the UI shows "morning › afternoon".
+- Dashboard layout: portrait stacks today → weekly → hourly strip → chart (the chart takes the remaining height; card titles sit in a narrow left column to save height). Landscape is a 2×2 grid: today + chart on the left, weekly + hourly strip on the right.
+- The last response is cached in `localStorage` (`weather-cache-v2`), shown immediately on open, refreshed every 15 min, and discarded when the date changes. Bump the key when the shape of `WeatherData` changes.
 - `lib/weather.fixture.ts` builds API-shaped data for tests.
 
 ### Key state in `timer-app.tsx`
