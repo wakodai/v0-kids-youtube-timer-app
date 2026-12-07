@@ -103,6 +103,25 @@ describe("WeatherDashboard", () => {
     expect(tile).toHaveTextContent("かさが いるよ")
   })
 
+  it("天気のうつりかわりに、時間帯ごとの降水確率を出す", async () => {
+    mockFetch({ probability: (h) => (h === 13 ? 70 : h === 20 ? 100 : 10) })
+    render(<WeatherDashboard />)
+    await screen.findByRole("region", { name: "天気のうつりかわり" })
+    expect(screen.getByTestId("weather-block-rain-9")).toHaveTextContent("10%")
+    // 13 時台の 70% は 12 時のブロックに入る
+    expect(screen.getByTestId("weather-block-rain-12")).toHaveTextContent("70%")
+    expect(screen.getByTestId("weather-block-rain-18")).toHaveTextContent("100%")
+  })
+
+  it("天気の名前が長いときは、文字を小さくして 1 行に収める", async () => {
+    mockFetch({ current: { temperature_2m: 9.4, weather_code: 2, is_day: 1 } })
+    render(<WeatherDashboard />)
+    const label = await screen.findByTestId("weather-now-label")
+    expect(label).toHaveTextContent("晴れ時々くもり")
+    expect(label.className).toContain("sm:text-2xl")
+    expect(label.className).not.toContain("sm:text-4xl")
+  })
+
   it("すでに過ぎた時間の雨では、かさの案内を出さない", async () => {
     mockFetch({ probability: (h) => (h === 3 ? 90 : 10) })
     render(<WeatherDashboard />)

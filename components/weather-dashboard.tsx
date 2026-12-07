@@ -65,10 +65,27 @@ interface StatTileProps {
   note?: string | null
   /** 目立たせる (塗りつぶして白抜きにする) */
   highlight?: boolean
+  /** 数字をひとまわり大きくする (幅の広いタイル用) */
+  large?: boolean
   testId?: string
 }
 
-function StatTile({ label, icon, value, unit, valueClassName, note, highlight = false, testId }: StatTileProps) {
+// 数字の大きさ。横向きは左の列が細いので、"100%" や "−10°" がはみ出さないよう画面幅に合わせる
+const VALUE_SIZE = "text-4xl sm:text-5xl lg:landscape:text-[clamp(1.75rem,3.6vw,3rem)]"
+const VALUE_SIZE_LARGE =
+  "text-5xl sm:text-[clamp(3rem,7vw,3.75rem)] lg:landscape:text-[clamp(2.25rem,4.6vw,3.75rem)]"
+
+function StatTile({
+  label,
+  icon,
+  value,
+  unit,
+  valueClassName,
+  note,
+  highlight = false,
+  large = false,
+  testId,
+}: StatTileProps) {
   return (
     <div
       data-testid={testId}
@@ -86,13 +103,7 @@ function StatTile({ label, icon, value, unit, valueClassName, note, highlight = 
         {icon}
         {label}
       </dt>
-      {/* 横向きは左の列が細いので、"100%" や "−10°" がはみ出さないよう画面幅に合わせて縮める */}
-      <dd
-        className={cn(
-          "text-4xl leading-tight font-bold sm:text-5xl lg:landscape:text-[clamp(1.75rem,3.6vw,3rem)]",
-          valueClassName
-        )}
-      >
+      <dd className={cn("leading-tight font-bold", large ? VALUE_SIZE_LARGE : VALUE_SIZE, valueClassName)}>
         {value}
         {unit && <span className="text-[0.55em]">{unit}</span>}
       </dd>
@@ -115,6 +126,7 @@ function TodayPanel({ now, data, className }: { now: Date; data: WeatherData | n
   const code = data?.current?.weatherCode ?? hourPoint?.weatherCode ?? null
   const temperature = data?.current?.temperature ?? hourPoint?.temperature ?? null
   const isDay = data?.current?.isDay ?? hourPoint?.isDay ?? true
+  const nowLabel = weatherLabel(code)
   const rainChance = data ? maxPrecipitationFrom(data.today, hour) : null
   const needsUmbrella = rainChance !== null && rainChance >= UMBRELLA_THRESHOLD
 
@@ -156,14 +168,24 @@ function TodayPanel({ now, data, className }: { now: Date; data: WeatherData | n
             />
             <div>
               <p className="text-sm font-bold text-muted-foreground sm:text-base">いまの天気</p>
-              <p className="text-2xl font-bold leading-tight text-foreground sm:text-4xl" data-testid="weather-now-label">
-                {weatherLabel(code)}
+              <p
+                className={cn(
+                  "leading-tight font-bold text-foreground",
+                  // 長い名前 (晴れ時々くもり など) は小さめにして、右のタイルを押しつぶさない
+                  nowLabel.length > 4
+                    ? "text-xl sm:text-2xl lg:landscape:text-[clamp(1.125rem,2vw,1.5rem)]"
+                    : "text-2xl sm:text-4xl"
+                )}
+                data-testid="weather-now-label"
+              >
+                {nowLabel}
               </p>
               <p className="text-2xl font-medium text-foreground/80 sm:text-3xl">{degrees(temperature)}</p>
             </div>
           </div>
 
-          <dl className="grid flex-1 grid-cols-3 gap-2 sm:gap-3">
+          {/* 降水確率は数字を大きく見せたいので、タイルを広めにとる */}
+          <dl className="grid flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.35fr)] gap-2 sm:gap-3">
             <StatTile
               label="最高"
               icon={<ArrowUp className="size-4 text-red-600" aria-hidden="true" />}
@@ -187,6 +209,7 @@ function TodayPanel({ now, data, className }: { now: Date; data: WeatherData | n
               valueClassName={needsUmbrella ? "text-white" : "text-foreground"}
               note={needsUmbrella ? "かさが いるよ" : "このあと最大"}
               highlight={needsUmbrella}
+              large
             />
           </dl>
         </div>
@@ -222,13 +245,21 @@ function HourlyStrip({ now, data, className }: { now: Date; data: WeatherData; c
               <WeatherIcon code={block.weatherCode} isDay={block.isDay} className="size-11 sm:size-14" />
               <span className="text-xl font-bold text-foreground sm:text-2xl">{degrees(block.temperature)}</span>
               <span
+                data-testid={`weather-block-rain-${block.startHour}`}
                 className={cn(
-                  "flex items-center gap-0.5 text-sm tabular-nums",
-                  rainy ? "font-bold text-blue-700" : "font-medium text-muted-foreground"
+                  "flex items-baseline gap-0.5 text-base leading-tight tabular-nums sm:text-[1.375rem]",
+                  rainy ? "font-bold text-blue-700" : "font-semibold text-muted-foreground"
                 )}
               >
-                <Umbrella className="size-3.5" aria-hidden="true" />
-                {block.precipitationProbability === null ? "—" : `${block.precipitationProbability}%`}
+                <Umbrella className="size-3.5 self-center sm:size-[1.125rem]" aria-hidden="true" />
+                {block.precipitationProbability === null ? (
+                  "—"
+                ) : (
+                  <>
+                    {block.precipitationProbability}
+                    <span className="text-[0.7em]">%</span>
+                  </>
+                )}
               </span>
             </li>
           )

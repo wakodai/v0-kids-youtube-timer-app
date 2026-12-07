@@ -52,7 +52,7 @@ export function computeYAxis(
   if (values.length === 0) return { min: 0, max: 20, ticks: [0, 5, 10, 15, 20] }
   const lo = Math.min(...values)
   const hi = Math.max(...values)
-  const maxIntervals = Math.max(2, Math.min(6, Math.floor(plotHeight / 28)))
+  const maxIntervals = Math.max(2, Math.min(6, Math.floor(plotHeight / 24)))
   // 背の低いグラフでは、ラベル用の余白も控えめにする
   const room = Math.min(labelRoom, plotHeight * 0.18)
 
