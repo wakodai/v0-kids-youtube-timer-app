@@ -363,7 +363,7 @@ function HourlyStrip({ now, data, className }: { now: Date; data: WeatherData; c
               aria-current={block.isNow ? "time" : undefined}
               className={cn(
                 "flex flex-col items-center justify-center gap-0.5 rounded-2xl px-1 pt-1.5 pb-1 lg:landscape:justify-evenly",
-                block.isNow && "bg-primary/10 ring-2 ring-primary",
+                block.isNow && "ring-[3px] ring-primary",
                 block.isPast && "opacity-45"
               )}
             >
